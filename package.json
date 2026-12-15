@@ -1,0 +1,26 @@
+{
+  "name": "dicey",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A dice roller with fair rolls, realistic 3D dice, and shake to cast.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/sync-dice-assets.mjs && vite",
+    "build": "node scripts/sync-dice-assets.mjs && vite build",
+    "preview": "vite preview",
+    "postinstall": "node scripts/sync-dice-assets.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@iagows/3d-dice-ts": "0.4.1",
+    "cannon-es": "^0.20.0",
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

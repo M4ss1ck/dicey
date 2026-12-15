@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dicey</title>
+</head>
+<body>
+  <section class="stage" aria-label="Dice tray">
+    <div class="tray" id="tray">
+      <div class="tray3d" id="dice3d" aria-hidden="true"></div>
+      <div class="tray2d" id="tray2d" hidden></div>
+      <p class="empty" id="empty">Pick your dice below, then roll.<span class="empty-sub">Shake your phone or the tray to cast.</span></p>
+      <button class="shake-enable" id="enableShake" type="button" hidden>Enable shake to cast</button>
+    </div>
+    <div class="total-row">
+      <div class="breakdown" id="breakdown"></div>
+      <div class="total" id="total" aria-hidden="true"></div>
+    </div>
+    <div class="history" id="history" role="region" aria-label="Roll history"></div>
+  </section>
+  <div class="picker" id="picker" role="group" aria-label="Add a die"></div>
+  <div class="pool">
+    <div class="formula none" id="formula">No dice yet</div>
+    <div class="mod" role="group" aria-label="Modifier">
+      <button id="modDown" type="button" aria-label="Decrease modifier">−</button>
+      <output id="modVal" aria-live="polite">+0</output>
+      <button id="modUp" type="button" aria-label="Increase modifier">+</button>
+    </div>
+    <button class="ghost" id="clear" type="button" aria-label="Clear dice">Clear</button>
+  </div>
+  <div class="actions">
+    <button class="roll" id="roll" type="button" disabled>Roll <kbd>Space</kbd></button>
+    <button class="icon-btn" id="soundBtn" type="button" aria-label="Mute sounds" aria-pressed="false" data-muted="false" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H2v6h4l5 4V5z"/>
+        <path class="sound-on" d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        <path class="sound-off" d="M16 9l5 5M21 9l-5 5"/>
+      </svg>
+    </button>
+    <button class="icon-btn" id="histBtn" type="button" aria-label="History" aria-expanded="false" aria-controls="history">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+    </button>
+  </div>
+  <div class="sr" id="announce" aria-live="assertive"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
