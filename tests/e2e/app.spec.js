@@ -207,7 +207,7 @@ test("picker limits, modifier, clear and keyboard shortcuts follow the original 
   await expect(pick(6)).toHaveAttribute("data-count", "11");
   await expect(pick(6)).toHaveAttribute(
     "aria-label",
-    /Add d6, 11 in pool\. Shift-click removes one\./,
+    /Add d6, 11 in pool\. Shift-click, right-click or long-press removes one\./,
   );
 
   await page.click("#modUp");
@@ -263,6 +263,78 @@ test("picker limits, modifier, clear and keyboard shortcuts follow the original 
   await expect(page.locator("#breakdown")).toHaveText("6 + 3");
   await expect(page.locator(".verdict")).toHaveCount(0);
   await expect(page.locator("#announce")).toHaveText("1d6 + 3: 9");
+
+  expect(errors).toEqual([]);
+});
+
+test("picker removes a die on shift-click, right-click and touch long-press", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await waitForEngine(page, "3d");
+
+  const pick = page.locator('.pick[data-n="6"]');
+  // Fresh state starts with 1d20; right-click clears it.
+  await page.locator('.pick[data-n="20"]').click({ button: "right" });
+  await expect(page.locator("#formula")).toHaveText("No dice yet");
+  for (let i = 0; i < 4; i++) await pick.click();
+  await expect(page.locator("#formula")).toHaveText("4d6");
+
+  await pick.click({ modifiers: ["Shift"] });
+  await expect(pick).toHaveAttribute("data-count", "3");
+  await expect(page.locator("#formula")).toHaveText("3d6");
+
+  await pick.click({ button: "right" });
+  await expect(pick).toHaveAttribute("data-count", "2");
+  await expect(page.locator("#formula")).toHaveText("2d6");
+
+  // A touch long-press removes one die and its trailing synthetic click does
+  // not add a die back.
+  const box = await pick.boundingBox();
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const touch = (type, extra = {}) =>
+    page.evaluate(
+      ({ x, y, type, extra }) => {
+        const el = document.querySelector('.pick[data-n="6"]');
+        const init = {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 42,
+          pointerType: "touch",
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          ...extra,
+        };
+        if (type === "click") {
+          el.dispatchEvent(new MouseEvent("click", init));
+        } else {
+          el.dispatchEvent(new PointerEvent(type, init));
+        }
+      },
+      { x: point.x, y: point.y, type, extra },
+    );
+
+  await touch("pointerdown");
+  await page.waitForTimeout(150);
+  await expect(pick).toHaveAttribute("data-count", "2");
+  await page.waitForTimeout(450);
+  await expect(pick).toHaveAttribute("data-count", "1");
+  await expect(page.locator("#formula")).toHaveText("1d6");
+  await touch("pointerup");
+  await touch("click");
+  await expect(pick).toHaveAttribute("data-count", "1");
+
+  // A short touch tap still adds a die.
+  await touch("pointerdown");
+  await page.waitForTimeout(50);
+  await touch("pointerup");
+  await touch("click");
+  await expect(pick).toHaveAttribute("data-count", "2");
+  await expect(page.locator("#formula")).toHaveText("2d6");
 
   expect(errors).toEqual([]);
 });

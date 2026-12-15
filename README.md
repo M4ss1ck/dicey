@@ -12,7 +12,7 @@ Based on the original single-file Dice app, extended with:
 - Theme-aware 3D dice: colors resolve from the original CSS tokens and follow light/dark changes.
 - Max dice use the accent color; 1s use danger-colored numbers and edges.
 - Reduced motion shows the settled 3D dice without a tumble; no WebGL falls back to the original 2D SVG dice.
-- Full behavior parity: Pool picker (0-12 per type), modifier ±99, Formula, Breakdown, Total, Natural 20/Natural 1 Verdict on a lone d20, 30-entry History, keyboard shortcuts, live-region announcements.
+- Full behavior parity: Pool picker (0-12 per type; click/tap adds one, Shift-click, right-click or touch long-press removes one), modifier ±99, Formula, Breakdown, Total, Natural 20/Natural 1 Verdict on a lone d20, 30-entry History, keyboard shortcuts, live-region announcements.
 - While dice tumble, Pool, modifier, Clear, Roll and cast inputs are locked; results, Total, Verdict and History appear when the roll settles.
 - State lives under the fresh `dicey.v1` localStorage key (`pool`, `mod`, `history`, `muted`).
 - Each settled roll dispatches a `dicey:settled` CustomEvent on `document` with `{ formula, total, verdict, dice, mode, engineResult }` for observability and tests.

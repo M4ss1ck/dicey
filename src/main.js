@@ -78,6 +78,9 @@ function setRollingFlag(value) {
 
 // ----- Picker + pool --------------------------------------------------------
 
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_PX = 12;
+
 function buildPicker() {
   for (const sides of SIDES) {
     const button = document.createElement("button");
@@ -85,9 +88,88 @@ function buildPicker() {
     button.className = "pick";
     button.dataset.n = String(sides);
     button.innerHTML = diceSvgMarkup(sides) + `<span>d${sides}</span>`;
+
+    let press = null;
+    let lastPointerType = "mouse";
+    let gestureRemoved = false;
+    let suppressClick = false;
+
+    const cancelPress = () => {
+      if (press?.timer) clearTimeout(press.timer);
+      if (press) press.timer = 0;
+    };
+
+    const removeOnGesture = () => {
+      gestureRemoved = true;
+      suppressClick = true;
+      changeDie(sides, -1);
+    };
+
+    button.addEventListener("pointerdown", (event) => {
+      if (state.rolling) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      lastPointerType = event.pointerType;
+      gestureRemoved = false;
+      suppressClick = false;
+      cancelPress();
+      const record = {
+        pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        x: event.clientX,
+        y: event.clientY,
+        timer: 0,
+      };
+      if (event.pointerType !== "mouse") {
+        record.timer = setTimeout(() => {
+          if (press !== record || state.rolling || gestureRemoved) return;
+          record.timer = 0;
+          removeOnGesture();
+        }, LONG_PRESS_MS);
+      }
+      press = record;
+    });
+
+    button.addEventListener("pointermove", (event) => {
+      if (!press || press.pointerId !== event.pointerId) return;
+      if (press.pointerType === "mouse") return;
+      if (
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) >
+        LONG_PRESS_MOVE_PX
+      ) {
+        cancelPress();
+        press = null;
+      }
+    });
+
+    const endPress = (event) => {
+      if (press && press.pointerId === event.pointerId) cancelPress();
+    };
+    button.addEventListener("pointerup", endPress);
+    button.addEventListener("pointercancel", endPress);
+    button.addEventListener("pointerleave", endPress);
+
+    button.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      if (state.rolling) return;
+      if (lastPointerType !== "mouse") {
+        // Touch long-press can surface a context menu in some browsers; let it
+        // stand in for the long-press timer without removing twice.
+        cancelPress();
+        if (!gestureRemoved) removeOnGesture();
+        return;
+      }
+      changeDie(sides, -1);
+    });
+
     button.addEventListener("click", (event) => {
+      if (suppressClick) {
+        suppressClick = false;
+        event.preventDefault();
+        return;
+      }
       changeDie(sides, event.shiftKey ? -1 : 1);
     });
+
     pickerEl.append(button);
   }
 }
@@ -112,7 +194,7 @@ function renderPool() {
     else delete button.dataset.count;
     button.setAttribute(
       "aria-label",
-      `Add d${sides}${count ? `, ${count} in pool` : ""}. Shift-click removes one.`,
+      `Add d${sides}${count ? `, ${count} in pool` : ""}. Shift-click, right-click or long-press removes one.`,
     );
     button.disabled = state.rolling;
   }
