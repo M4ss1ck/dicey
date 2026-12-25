@@ -43,9 +43,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .die { position: relative; width: var(--ds, 54px); height: var(--ds, 54px); flex: none; transform-origin: 50% 60%; }
 .die svg { width: 100%; height: 100%; overflow: visible; }
-.die .body { fill: var(--bg); stroke: var(--fg); stroke-width: 3.2; stroke-linejoin: round; }
+.die .body { fill: var(--bg); stroke: var(--fg); stroke-width: 3.2; stroke-linejoin: round; stroke-dasharray: 5 0; }
 .die .facet { fill: none; stroke: var(--fg); stroke-width: 1.4; opacity: .28; stroke-linejoin: round; }
 .die text { font-family: var(--serif); font-weight: 600; fill: var(--fg); text-anchor: middle; dominant-baseline: central; font-variant-numeric: lining-nums; }
+/* Same duration as REVEAL_FADE_MS in dice3d.js. */
+.die :is(.body, .facet, text) { transition: fill .4s, stroke .4s, stroke-dasharray .4s; }
 .die.max .body { fill: var(--accent); stroke: var(--accent); }
 .die.max text { fill: var(--on-accent); }
 .die.max .facet { stroke: var(--on-accent); }

@@ -423,10 +423,47 @@ test("3D max/min colors stay hidden until the dice settle", async ({ page }) => 
   }
 
   await waitForSettled(page);
-  const settled = await countRevealPixels(page);
-  expect(settled.accent).toBeGreaterThan(100);
-  expect(settled.danger).toBeGreaterThan(20);
+  await expect
+    .poll(async () => {
+      const { accent, danger } = await countRevealPixels(page);
+      return accent > 100 && danger > 20;
+    })
+    .toBe(true);
 
+  expect(errors).toEqual([]);
+});
+
+test("3D max/min colors fade in gradually after the dice settle", async ({ page }) => {
+  const errors = collectErrors(page);
+  await installDeterministicRng(page, [5]);
+  await page.goto("/");
+  await waitForEngine(page, "3d");
+  await page.locator('.pick[data-n="20"]').click({ modifiers: ["Shift"] });
+  await page.locator('.pick[data-n="6"]').click();
+  await page.evaluate(() => {
+    window.__frames = new Promise((resolve) => {
+      document.addEventListener("dicey:settled", () => {
+        const source = document.querySelector("#dice3d canvas");
+        const copy = document.createElement("canvas");
+        copy.width = copy.height = 64;
+        const ctx = copy.getContext("2d", { willReadFrequently: true });
+        const sums = new Set();
+        const start = performance.now();
+        // Runs after the fade's own frame callback, while its frame is readable.
+        const sample = () => {
+          ctx.clearRect(0, 0, 64, 64);
+          ctx.drawImage(source, 0, 0, 64, 64);
+          sums.add(ctx.getImageData(0, 0, 64, 64).data.reduce((a, b) => a + b, 0));
+          if (performance.now() - start < 800) requestAnimationFrame(sample);
+          else resolve(sums.size);
+        };
+        requestAnimationFrame(sample);
+      }, { once: true });
+    });
+  });
+  await rollAndWait(page);
+  // A sudden change shows at most three: old colors, new colors, empty buffer.
+  expect(await page.evaluate(() => window.__frames)).toBeGreaterThan(3);
   expect(errors).toEqual([]);
 });
 
