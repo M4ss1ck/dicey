@@ -17,7 +17,7 @@ The pointer-device form of Shake to cast: a rapid back-and-forth drag across the
 _Avoid_: Wiggle, swipe
 
 **Pool**:
-The selection of dice for the next Roll: 0–12 dice for each of d4, d6, d8, d10, d12, d20, and d100.
+The dice the Formula asks for: 0–12 dice for each of d4, d6, d8, d10, d12, d20, and d100. Rerolls and explosions can add more dice to the Tray, but not to the Pool.
 _Avoid_: Dice set, selection, basket
 
 **Pool die**:
@@ -33,34 +33,52 @@ The two Tray dice that present one d100 (a Pool die valued 1–100): a tens die 
 _Avoid_: Zocchihedron, d100 pair
 
 **Formula**:
-The canonical text for a Pool and Modifier, ordered from d4 to d100 and ending with the signed Modifier when nonzero (for example, `2d20 + 1d6 + 3`).
-_Avoid_: Notation, expression
+The text that decides the next Roll: dice groups, then the signed Modifier when nonzero, then the Target if any (for example, `2d20kh1 + 1d6 + 3 >= 15`). It can be typed or edited with the die and Modifier buttons, and is always shown back in this canonical form.
+_Avoid_: Expression
+
+**Notation**:
+The D&D-style syntax a Formula is written in, such as `adv`, `4d6kh3`, `2d6ro<3`, `1d20min10` and `3d6!`.
+
+**Target**:
+The number a Total is compared with, such as an AC or DC. A Roll with a Target ends in Success or Failure.
+_Avoid_: Goal, threshold
+
+**Odds**:
+The minimum, average and maximum Total of a Formula, plus the chance of Success when it has a Target.
+_Avoid_: Stats, probability
 
 **Modifier**:
 An integer from −99 to +99 added once to the sum of the dice in a Roll.
 _Avoid_: Bonus, constant
 
 **Value**:
-The number produced for one Pool die in a Roll, from 1 to its number of sides (1–100 for d100).
+The number produced for one die in a Roll, from 1 to its number of sides (1–100 for d100). `min` can make a die count for more than its Value.
 _Avoid_: Result, outcome
 
+**Rerolled die**:
+A die whose Value was replaced by another throw. It stays in the Tray, dimmed, and does not count.
+
+**Dropped die**:
+A die left out by a keep or drop rule, such as the lower d20 of an advantage Roll. It stays in the Tray, dimmed, and does not count.
+_Avoid_: Discarded, ignored
+
 **Breakdown**:
-The text that lists each die Value in a Roll and the Modifier, together with any Verdict, alongside the Total.
+The text that lists each die Value in a Roll and the Modifier, together with any Verdict and Success or Failure, alongside the Total. Rerolled and Dropped dice are struck through.
 _Avoid_: Summary, details
 
 **Total**:
-The sum of all die Values in a Roll plus the Modifier.
+The sum of the dice that count in a Roll, with subtracted dice taken away, plus the Modifier.
 _Avoid_: Score, sum
 
 **Verdict**:
-The special label on a Roll of exactly one d20: Natural 20 when its Value is 20, Natural 1 when its Value is 1.
+The special label on a Roll where exactly one die counts and it is a d20 (so also with advantage): Natural 20 when its Value is 20, Natural 1 when its Value is 1.
 _Avoid_: Crit, critical
 
 **Natural 20**:
-The Verdict for a lone d20 showing 20.
+The Verdict for a lone counting d20 showing 20.
 
 **Natural 1**:
-The Verdict for a lone d20 showing 1.
+The Verdict for a lone counting d20 showing 1.
 
 **Max die**:
 A Pool die whose Value equals its highest face on a die with more than two sides.

@@ -1,14 +1,17 @@
 import "./style.css";
 import {
-  HISTORY_LIMIT,
-  MAX_PER_TYPE,
-  MOD_MAX,
-  MOD_MIN,
-  SIDES,
+  addDie,
+  clearDice,
+  countDice,
   formatFormula,
-  formatModVal,
-} from "./domain/rules.js";
-import { rollPool } from "./domain/roll.js";
+  parseFormula,
+  removeDie,
+  stepModifier,
+} from "./domain/formula.js";
+import { NOTATION_HELP } from "./domain/notationHelp.js";
+import { formatOdds, formulaOdds } from "./domain/odds.js";
+import { HISTORY_LIMIT, SIDES, formatModVal } from "./domain/rules.js";
+import { rollFormula } from "./domain/roll.js";
 import { palettesEqual } from "./domain/palette.js";
 import { createPointerShakeDetector } from "./domain/pointerShake.js";
 import { createShakeDetector } from "./domain/shake.js";
@@ -30,6 +33,9 @@ const emptyEl = $("empty");
 const enableShakeEl = $("enableShake");
 const pickerEl = $("picker");
 const formulaEl = $("formula");
+const oddsEl = $("odds");
+const helpBtnEl = $("helpBtn");
+const helpEl = $("help");
 const modDownEl = $("modDown");
 const modUpEl = $("modUp");
 const modValEl = $("modVal");
@@ -45,8 +51,10 @@ const announceEl = $("announce");
 const storage = createSafeStorage();
 const saved = loadState(storage);
 const state = {
-  pool: saved.pool,
-  mod: saved.mod,
+  // The last valid Formula. While the typed text has an error, the buttons keep
+  // working from this one.
+  formula: saved.formula,
+  formulaError: null,
   history: saved.history,
   muted: saved.muted,
   rolling: false,
@@ -64,8 +72,7 @@ let lastResult = null;
 
 function persist() {
   saveState(storage, {
-    pool: state.pool,
-    mod: state.mod,
+    formula: state.formula,
     history: state.history,
     muted: state.muted,
   });
@@ -76,7 +83,7 @@ function setRollingFlag(value) {
   document.documentElement.dataset.rolling = value ? "true" : "false";
 }
 
-// ----- Picker + pool --------------------------------------------------------
+// ----- Picker + formula --------------------------------------------------------
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_PX = 12;
@@ -102,7 +109,7 @@ function buildPicker() {
     const removeOnGesture = () => {
       gestureRemoved = true;
       suppressClick = true;
-      changeDie(sides, -1);
+      editFormula(removeDie, sides);
     };
 
     button.addEventListener("pointerdown", (event) => {
@@ -158,7 +165,7 @@ function buildPicker() {
         if (!gestureRemoved) removeOnGesture();
         return;
       }
-      changeDie(sides, -1);
+      editFormula(removeDie, sides);
     });
 
     button.addEventListener("click", (event) => {
@@ -167,60 +174,155 @@ function buildPicker() {
         event.preventDefault();
         return;
       }
-      changeDie(sides, event.shiftKey ? -1 : 1);
+      editFormula(event.shiftKey ? removeDie : addDie, sides);
     });
 
     pickerEl.append(button);
   }
 }
 
-function changeDie(sides, delta) {
+const canRoll = () =>
+  !state.rolling && !state.formulaError && state.formula.terms.length > 0;
+
+function setFormula(formula) {
   if (state.rolling) return;
-  const next = Math.max(
-    0,
-    Math.min(MAX_PER_TYPE, (state.pool.get(sides) || 0) + delta),
-  );
-  if (next > 0) state.pool.set(sides, next);
-  else state.pool.delete(sides);
-  renderPool();
+  state.formula = formula;
+  state.formulaError = null;
+  showFormulaText();
+  renderFormula();
   persist();
 }
 
-function renderPool() {
+function editFormula(edit, ...args) {
+  setFormula(edit(state.formula, ...args));
+}
+
+function showFormulaText() {
+  formulaEl.value = formatFormula(state.formula);
+}
+
+function readFormulaText() {
+  const { formula, error } = parseFormula(formulaEl.value);
+  state.formulaError = error;
+  if (formula) {
+    state.formula = formula;
+    persist();
+  }
+  renderFormula();
+}
+
+// Typing, rolling and settling all re-render, but only a new Formula has new
+// odds.
+let shownOdds = { formula: null, text: "" };
+function oddsText(formula) {
+  if (shownOdds.formula !== formula) {
+    const text = formula.terms.length
+      ? formatOdds(formulaOdds(formula))
+      : "No dice yet";
+    shownOdds = { formula, text };
+  }
+  return shownOdds.text;
+}
+
+function renderFormula() {
+  const { formula, formulaError, rolling } = state;
   for (const button of pickerEl.children) {
     const sides = Number(button.dataset.n);
-    const count = state.pool.get(sides);
+    const count = countDice(formula, sides);
     if (count) button.dataset.count = String(count);
     else delete button.dataset.count;
     button.setAttribute(
       "aria-label",
       `Add d${sides}${count ? `, ${count} in pool` : ""}. Shift-click, right-click or long-press removes one.`,
     );
-    button.disabled = state.rolling;
+    button.disabled = rolling;
   }
-  const formula = formatFormula(state.pool, state.mod);
-  formulaEl.textContent = formula || "No dice yet";
-  formulaEl.classList.toggle("none", !formula);
-  modValEl.textContent = formatModVal(state.mod);
-  modDownEl.disabled = state.rolling;
-  modUpEl.disabled = state.rolling;
-  clearEl.disabled = state.rolling;
-  rollEl.disabled = state.rolling || state.pool.size === 0;
+  formulaEl.readOnly = rolling;
+  // Half-typed text is not a mistake yet, so it only turns red once left.
+  const invalid =
+    Boolean(formulaError) && document.activeElement !== formulaEl;
+  formulaEl.setAttribute("aria-invalid", String(invalid));
+  oddsEl.classList.toggle("bad", invalid);
+  oddsEl.textContent = formulaError ?? oddsText(formula);
+  modValEl.textContent = formatModVal(formula.mod);
+  modDownEl.disabled = rolling;
+  modUpEl.disabled = rolling;
+  clearEl.disabled = rolling;
+  rollEl.disabled = !canRoll();
+  for (const example of helpEl.querySelectorAll(".example")) {
+    example.disabled = rolling;
+  }
 }
 
-function clearPool() {
-  if (state.rolling) return;
-  state.pool.clear();
-  renderPool();
-  persist();
+formulaEl.addEventListener("input", readFormulaText);
+formulaEl.addEventListener("blur", () => {
+  if (!state.formulaError) showFormulaText();
+  renderFormula();
+});
+formulaEl.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    if (state.formulaError) {
+      formulaEl.setAttribute("aria-invalid", "true");
+      oddsEl.classList.add("bad");
+      announceEl.textContent = state.formulaError;
+    } else if (canRoll()) {
+      // Also closes the on-screen keyboard, which would cover the dice.
+      formulaEl.blur();
+      requestRoll();
+    }
+  } else if (event.key === "Escape" && !state.rolling) {
+    setFormula(state.formula);
+    formulaEl.blur();
+  }
+});
+
+// ----- Notation help --------------------------------------------------------
+
+function buildHelp() {
+  const element = (tag, text, className = "") => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    el.className = className;
+    return el;
+  };
+  for (const { title, rows } of NOTATION_HELP) {
+    const list = document.createElement("dl");
+    for (const [syntax, description, example] of rows) {
+      const button = element("button", example, "example");
+      button.type = "button";
+      button.setAttribute("aria-label", `Use ${example}`);
+      button.addEventListener("click", () => {
+        setFormula(parseFormula(example).formula);
+      });
+      const exampleEl = document.createElement("dd");
+      exampleEl.append(button);
+      const row = document.createElement("div");
+      row.append(element("dt", syntax), element("dd", description), exampleEl);
+      list.append(row);
+    }
+    helpEl.append(element("h2", title), list);
+  }
 }
 
-function stepModifier(delta) {
-  if (state.rolling) return;
-  state.mod = Math.max(MOD_MIN, Math.min(MOD_MAX, state.mod + delta));
-  renderPool();
-  persist();
+function toggleHelp(open) {
+  if (open) closeHistory();
+  helpEl.classList.toggle("open", open);
+  helpBtnEl.setAttribute("aria-expanded", String(open));
 }
+
+helpBtnEl.addEventListener("click", () => {
+  const open = !helpEl.classList.contains("open");
+  toggleHelp(open);
+  // The panel comes earlier in the page, so Tab would never reach it.
+  if (open) helpEl.focus();
+});
+helpEl.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  toggleHelp(false);
+  helpBtnEl.focus();
+});
 
 // ----- History --------------------------------------------------------------
 
@@ -260,7 +362,10 @@ function closeHistory() {
 
 histBtnEl.addEventListener("click", () => {
   const open = !historyEl.classList.contains("open");
-  if (open) renderHistory();
+  if (open) {
+    toggleHelp(false);
+    renderHistory();
+  }
   historyEl.classList.toggle("open", open);
   histBtnEl.setAttribute("aria-expanded", String(open));
 });
@@ -425,7 +530,7 @@ function setupSensorShake() {
   let listening = false;
 
   const onMotion = (event) => {
-    if (state.rolling || state.pool.size === 0) return;
+    if (!canRoll()) return;
     if (detector.push(event, performance.now())) requestRoll();
   };
 
@@ -469,7 +574,7 @@ function setupPointerShake() {
   let activePointerId = null;
 
   trayEl.addEventListener("pointerdown", (event) => {
-    if (state.rolling || state.pool.size === 0) return;
+    if (!canRoll()) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (
       event.target instanceof Element &&
@@ -517,39 +622,69 @@ function showRollingUI(formula) {
   announceEl.textContent = `Rolling ${formula}`;
 }
 
+function verdictLabels({ verdict, success }) {
+  const labels = [];
+  if (verdict) labels.push({ ...verdict, kind: "verdict" });
+  if (success !== null) {
+    labels.push({
+      label: success ? "Success" : "Failure",
+      tone: success ? "good" : "bad",
+      kind: "outcome",
+    });
+  }
+  return labels;
+}
+
 function revealResult(result) {
   lastResult = result;
   emptyEl.hidden = true;
 
+  const labels = verdictLabels(result);
   breakdownEl.replaceChildren();
-  if (result.verdict) {
-    const verdict = document.createElement("span");
-    verdict.className =
-      "verdict" + (result.verdict.tone === "bad" ? " bad" : "");
-    verdict.textContent = result.verdict.label;
-    breakdownEl.append(verdict);
+  if (labels.length) {
+    const line = document.createElement("div");
+    line.className = "verdicts";
+    labels.forEach(({ label, tone, kind }, i) => {
+      const span = document.createElement("span");
+      span.className = kind + (tone === "bad" ? " bad" : "");
+      span.textContent = label;
+      line.append(...(i ? [" · "] : []), span);
+    });
+    breakdownEl.append(line);
   }
-  breakdownEl.append(document.createTextNode(result.breakdown));
+  for (const { text, out } of result.breakdown) {
+    if (!out) {
+      breakdownEl.append(text);
+      continue;
+    }
+    const struck = document.createElement("s");
+    struck.title = out === "rerolled" ? "Rerolled" : "Dropped";
+    struck.textContent = text;
+    breakdownEl.append(struck);
+  }
 
   totalEl.textContent = String(result.total);
   totalEl.classList.remove("pop");
   void totalEl.offsetWidth;
   if (!prefersReducedMotion()) totalEl.classList.add("pop");
 
-  announceEl.textContent = `${result.formula}: ${result.total}${
-    result.verdict ? `, ${result.verdict.label}` : ""
-  }`;
+  announceEl.textContent = [
+    `${result.formula}: ${result.total}`,
+    ...labels.map(({ label }) => label),
+  ].join(", ");
 }
 
 async function requestRoll() {
-  if (state.rolling || state.pool.size === 0) return;
+  if (!canRoll()) return;
 
-  const result = rollPool(state.pool, state.mod);
+  const result = rollFormula(state.formula);
+  showFormulaText();
   setRollingFlag(true);
   closeHistory();
+  toggleHelp(false);
   emptyEl.hidden = true;
   showRollingUI(result.formula);
-  renderPool();
+  renderFormula();
   vibrateOnCast();
 
   let settled = false;
@@ -589,13 +724,14 @@ async function requestRoll() {
     persist();
     if (historyEl.classList.contains("open")) renderHistory();
     setRollingFlag(false);
-    renderPool();
+    renderFormula();
     document.dispatchEvent(
       new CustomEvent("dicey:settled", {
         detail: {
           formula: result.formula,
           total: result.total,
           verdict: result.verdict,
+          success: result.success,
           dice: result.dice,
           mode: engineMode,
           engineResult,
@@ -607,9 +743,9 @@ async function requestRoll() {
 
 // ----- Wiring ---------------------------------------------------------------
 
-clearEl.addEventListener("click", clearPool);
-modUpEl.addEventListener("click", () => stepModifier(1));
-modDownEl.addEventListener("click", () => stepModifier(-1));
+clearEl.addEventListener("click", () => editFormula(clearDice));
+modUpEl.addEventListener("click", () => editFormula(stepModifier, 1));
+modDownEl.addEventListener("click", () => editFormula(stepModifier, -1));
 rollEl.addEventListener("click", () => requestRoll());
 
 document.addEventListener("keydown", (event) => {
@@ -637,17 +773,19 @@ document.addEventListener("keydown", (event) => {
   }
   if (state.rolling) return;
   if (event.key === "+" || event.key === "=") {
-    stepModifier(1);
+    editFormula(stepModifier, 1);
   } else if (event.key === "-") {
-    stepModifier(-1);
+    editFormula(stepModifier, -1);
   } else if (event.key === "Backspace" || event.key === "Delete") {
-    clearPool();
+    editFormula(clearDice);
   }
 });
 
 buildPicker();
+buildHelp();
+showFormulaText();
 updateSoundButton();
-renderPool();
+renderFormula();
 setEngineMode("pending");
 document.documentElement.dataset.rolling = "false";
 setupSensorShake();

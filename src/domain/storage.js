@@ -1,10 +1,10 @@
 import {
-  DEFAULT_POOL,
-  HISTORY_LIMIT,
-  MAX_PER_TYPE,
-  SIDES,
-  clampModifier,
-} from "./rules.js";
+  EMPTY_FORMULA,
+  formatFormula,
+  parseFormula,
+  plainTerm,
+} from "./formula.js";
+import { HISTORY_LIMIT, MAX_PER_TYPE, SIDES, clampModifier } from "./rules.js";
 
 export const STORAGE_KEY = "dicey.v1";
 
@@ -36,24 +36,31 @@ export function createSafeStorage(getBackend = () => globalThis.localStorage) {
 
 export function defaultState() {
   return {
-    pool: new Map(DEFAULT_POOL),
-    mod: 0,
+    formula: { ...EMPTY_FORMULA, terms: [plainTerm(20)] },
     history: [],
     muted: false,
   };
 }
 
-function sanitizePool(raw) {
+// Saves from before the typed Formula hold a die count per type instead.
+function termsFromPool(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const pool = new Map();
-  for (const [key, value] of Object.entries(raw)) {
-    const sides = Number(key);
-    if (!SIDES.includes(sides)) continue;
-    if (!Number.isInteger(value)) continue;
-    const count = Math.min(MAX_PER_TYPE, Math.max(0, value));
-    if (count > 0) pool.set(sides, count);
+  return SIDES.flatMap((sides) => {
+    const count = raw[sides];
+    if (!Number.isInteger(count) || count < 1) return [];
+    return [plainTerm(sides, Math.min(MAX_PER_TYPE, count))];
+  });
+}
+
+function restoreFormula(raw) {
+  const mod = typeof raw.mod === "number" ? clampModifier(raw.mod) : 0;
+  if (typeof raw.formula === "string") {
+    const { formula } = parseFormula(raw.formula);
+    // The text of a Formula without dice is empty, so its Modifier is separate.
+    if (formula) return formula.terms.length ? formula : { ...formula, mod };
   }
-  return pool;
+  const terms = termsFromPool(raw.pool) ?? defaultState().formula.terms;
+  return { ...EMPTY_FORMULA, terms, mod };
 }
 
 function sanitizeHistory(raw) {
@@ -74,14 +81,8 @@ export function parseState(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return defaultState();
   }
-  const pool = sanitizePool(raw.pool);
-  const mod =
-    typeof raw.mod === "number" && Number.isFinite(raw.mod)
-      ? clampModifier(raw.mod)
-      : 0;
   return {
-    pool: pool ?? new Map(DEFAULT_POOL),
-    mod,
+    formula: restoreFormula(raw),
     history: sanitizeHistory(raw.history),
     muted: raw.muted === true,
   };
@@ -100,8 +101,8 @@ export function loadState(storage) {
 
 export function serializeState(state) {
   return JSON.stringify({
-    pool: Object.fromEntries(state.pool),
-    mod: state.mod,
+    formula: formatFormula(state.formula),
+    mod: state.formula.mod,
     history: state.history,
     muted: state.muted,
   });

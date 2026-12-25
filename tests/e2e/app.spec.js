@@ -33,7 +33,7 @@ test("loads with fresh dicey.v1 state, ignoring old maibuk storage", async ({
 
   await expect(page).toHaveTitle("Dicey");
   expect(await waitForEngine(page, "3d")).toBe("3d");
-  await expect(page.locator("#formula")).toHaveText("1d20");
+  await expect(page.locator("#formula")).toHaveValue("1d20");
   await expect(page.locator('.pick[data-n="20"]')).toHaveAttribute(
     "data-count",
     "1",
@@ -89,7 +89,7 @@ test("rolls with parity UI, ignores casts while tumbling and persists history", 
   await page.keyboard.press("+");
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Space");
-  await expect(page.locator("#formula")).toHaveText("1d20");
+  await expect(page.locator("#formula")).toHaveValue("1d20");
   await expect(page.locator("#modVal")).toHaveText("+0");
 
   // History opened mid-tumble refreshes once the roll settles.
@@ -152,7 +152,7 @@ test("rolls with parity UI, ignores casts while tumbling and persists history", 
     JSON.parse(localStorage.getItem("dicey.v1")),
   );
   expect(stored.history.map((entry) => entry.r)).toEqual([1, 20]);
-  expect(stored.pool).toEqual({ 20: 1 });
+  expect(stored.formula).toBe("1d20");
   expect(stored.muted).toBe(false);
   expect(stored.mod).toBe(0);
 
@@ -166,7 +166,7 @@ test("rolls with parity UI, ignores casts while tumbling and persists history", 
   // Reload keeps dicey.v1 history and state; old key is never created.
   await page.reload();
   await waitForEngine(page, "3d");
-  await expect(page.locator("#formula")).toHaveText("1d20");
+  await expect(page.locator("#formula")).toHaveValue("1d20");
   await expect(page.locator("#empty")).toBeVisible();
   await page.click("#histBtn");
   await expect(page.locator("#history li")).toHaveCount(2);
@@ -192,17 +192,17 @@ test("picker limits, modifier, clear and keyboard shortcuts follow the original 
   await pick(6).click();
   await pick(4).click();
   await pick(100).click();
-  await expect(page.locator("#formula")).toHaveText(
+  await expect(page.locator("#formula")).toHaveValue(
     "1d4 + 1d6 + 1d20 + 1d100",
   );
 
   await pick(20).click({ modifiers: ["Shift"] });
-  await expect(page.locator("#formula")).toHaveText("1d4 + 1d6 + 1d100");
+  await expect(page.locator("#formula")).toHaveValue("1d4 + 1d6 + 1d100");
   expect(await pick(20).getAttribute("data-count")).toBeNull();
 
   for (let i = 0; i < 13; i++) await pick(6).click();
   await expect(pick(6)).toHaveAttribute("data-count", "12");
-  await expect(page.locator("#formula")).toHaveText("1d4 + 12d6 + 1d100");
+  await expect(page.locator("#formula")).toHaveValue("1d4 + 12d6 + 1d100");
 
   await pick(6).click({ modifiers: ["Shift"] });
   await expect(pick(6)).toHaveAttribute("data-count", "11");
@@ -215,14 +215,14 @@ test("picker limits, modifier, clear and keyboard shortcuts follow the original 
   await page.click("#modUp");
   await page.click("#modUp");
   await expect(page.locator("#modVal")).toHaveText("+3");
-  await expect(page.locator("#formula")).toHaveText(
+  await expect(page.locator("#formula")).toHaveValue(
     "1d4 + 11d6 + 1d100 + 3",
   );
   await page.click("#modDown");
   await expect(page.locator("#modVal")).toHaveText("+2");
 
   await page.click("#clear");
-  await expect(page.locator("#formula")).toHaveText("No dice yet");
+  await expect(page.locator("#formula")).toHaveValue("");
   await expect(page.locator("#roll")).toBeDisabled();
 
   // Keyboard shortcuts: mod +/- then roll with R.
@@ -239,22 +239,22 @@ test("picker limits, modifier, clear and keyboard shortcuts follow the original 
   await page.keyboard.press("r");
   await expect(page.locator("html")).toHaveAttribute("data-rolling", "true");
   await waitForSettled(page);
-  await expect(page.locator("#formula")).toHaveText("1d20 + 3");
+  await expect(page.locator("#formula")).toHaveValue("1d20 + 3");
   await expect(page.locator("#total")).toHaveText("23");
   await expect(page.locator(".verdict")).toHaveText("Natural 20");
   await expect(page.locator("#breakdown")).toContainText("20 + 3");
 
   // Backspace and Delete clear the pool.
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#formula")).toHaveText("No dice yet");
+  await expect(page.locator("#formula")).toHaveValue("");
   await expect(page.locator("#roll")).toBeDisabled();
   await page.keyboard.press("Delete");
-  await expect(page.locator("#formula")).toHaveText("No dice yet");
+  await expect(page.locator("#formula")).toHaveValue("");
 
   // Space rolls too; reduced motion keeps this second roll fast.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await pick(6).click();
-  await expect(page.locator("#formula")).toHaveText("1d6 + 3");
+  await expect(page.locator("#formula")).toHaveValue("1d6 + 3");
   await blurActiveElement(page);
   const started = Date.now();
   await page.keyboard.press("Space");
@@ -278,17 +278,17 @@ test("picker removes a die on shift-click, right-click and touch long-press", as
   const pick = page.locator('.pick[data-n="6"]');
   // Fresh state starts with 1d20; right-click clears it.
   await page.locator('.pick[data-n="20"]').click({ button: "right" });
-  await expect(page.locator("#formula")).toHaveText("No dice yet");
+  await expect(page.locator("#formula")).toHaveValue("");
   for (let i = 0; i < 4; i++) await pick.click();
-  await expect(page.locator("#formula")).toHaveText("4d6");
+  await expect(page.locator("#formula")).toHaveValue("4d6");
 
   await pick.click({ modifiers: ["Shift"] });
   await expect(pick).toHaveAttribute("data-count", "3");
-  await expect(page.locator("#formula")).toHaveText("3d6");
+  await expect(page.locator("#formula")).toHaveValue("3d6");
 
   await pick.click({ button: "right" });
   await expect(pick).toHaveAttribute("data-count", "2");
-  await expect(page.locator("#formula")).toHaveText("2d6");
+  await expect(page.locator("#formula")).toHaveValue("2d6");
 
   // A touch long-press removes one die and its trailing synthetic click does
   // not add a die back.
@@ -324,7 +324,7 @@ test("picker removes a die on shift-click, right-click and touch long-press", as
   await expect(pick).toHaveAttribute("data-count", "2");
   await page.waitForTimeout(450);
   await expect(pick).toHaveAttribute("data-count", "1");
-  await expect(page.locator("#formula")).toHaveText("1d6");
+  await expect(page.locator("#formula")).toHaveValue("1d6");
   await touch("pointerup");
   await touch("click");
   await expect(pick).toHaveAttribute("data-count", "1");
@@ -335,7 +335,7 @@ test("picker removes a die on shift-click, right-click and touch long-press", as
   await touch("pointerup");
   await touch("click");
   await expect(pick).toHaveAttribute("data-count", "2");
-  await expect(page.locator("#formula")).toHaveText("2d6");
+  await expect(page.locator("#formula")).toHaveValue("2d6");
 
   expect(errors).toEqual([]);
 });
@@ -358,7 +358,7 @@ test("mixed dice render max/min colors, percentile d100 pair and modifier breakd
   await page.locator('.pick[data-n="6"]').click();
   await page.locator('.pick[data-n="100"]').click();
   for (let i = 0; i < 5; i++) await page.click("#modUp");
-  await expect(page.locator("#formula")).toHaveText(
+  await expect(page.locator("#formula")).toHaveValue(
     "1d6 + 1d20 + 1d100 + 5",
   );
 
@@ -485,7 +485,7 @@ test("animated and static d4 rolls keep 3D faces aligned with the RNG", async ({
   const pick = (sides) => page.locator(`.pick[data-n="${sides}"]`);
   await pick(20).click({ modifiers: ["Shift"] });
   for (let i = 0; i < 4; i++) await pick(4).click();
-  await expect(page.locator("#formula")).toHaveText("4d4");
+  await expect(page.locator("#formula")).toHaveValue("4d4");
 
   await rollAndWait(page);
   await expect(page.locator("#total")).toHaveText("10");
