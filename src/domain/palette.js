@@ -8,7 +8,8 @@ export function buildPalette(tokens) {
       foreground: fg,
       // Distinct from the die body so the engine draws its 6/9 dot marker.
       outline: line,
-      edge: line,
+      // One solid piece of resin; only min dice paint their edges.
+      edge: bg,
       texture: "none",
     },
     max: {

@@ -17,7 +17,7 @@ describe("buildPalette", () => {
         background: tokens.bg,
         foreground: tokens.fg,
         outline: tokens.line,
-        edge: tokens.line,
+        edge: tokens.bg,
         texture: "none",
       },
       max: {

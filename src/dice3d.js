@@ -4,6 +4,8 @@
 // this adapter (plus the engine-specific pure notation helpers) only.
 
 import DiceBox from "@iagows/3d-dice-ts";
+import { NeutralToneMapping, PCFShadowMap } from "three";
+import { createStudioEnvironment, polishGeometry, toResin } from "./diceLook.js";
 import {
   assertEngineFaces,
   buildRollNotation,
@@ -14,10 +16,15 @@ import { coverZoom, trayZoom, zoomToFit } from "./domain/trayFit.js";
 
 const MATERIAL_MODE = "none";
 const BASE_SCALE = 140;
-// three r184 uses physical light units; these intensities match the tuned
-// look of the library demo under its neutral spotlight and hemisphere light.
-const SPOTLIGHT_INTENSITY = 30;
-const HEMI_INTENSITY = 2.0;
+// The studio environment supplies the ambient light and the reflections; the
+// spotlight adds direction and casts the shadows.
+const SPOTLIGHT_INTENSITY = 0.9;
+const HEMI_INTENSITY = 0;
+const SHADOW_OPACITY = 0.32;
+const SHADOW_MAP_SIZE = 2048;
+const SHADOW_BLUR = 5;
+// Sharp on phones and HiDPI screens without paying for 3x and 4x displays.
+const MAX_PIXEL_RATIO = 2;
 // Matches the max/min transition of the 2D dice in style.css.
 const REVEAL_FADE_MS = 400;
 
@@ -64,40 +71,67 @@ export function createDice3DStage({
   let contextLostHandler = null;
   let pendingRollReject = null;
   let fadeFrame = 0;
+  let studio = null;
   let themeChain = Promise.resolve();
 
   if (!container.id) container.id = "dice3d";
 
-  function tuneFactory() {
-    if (!box?.DiceFactory) return;
-    box.DiceFactory.material_options = {
-      ...box.DiceFactory.material_options,
-      color: 0xffffff,
-      specular: 0x666666,
-      shininess: 30,
-    };
-    box.DiceFactory.materials_cache = {};
-  }
-
-  // The engine builds its texture cache key for a d4 face from `label.src`, which
-  // is undefined for text, so every face shares one entry and shows the blank
-  // "0" label. Never cache d4 materials.
-  function patchD4Labels() {
+  function patchFactory() {
     const factory = box.DiceFactory;
-    const original = factory.createMaterials.bind(factory);
+    const anisotropy = box.sceneManager.renderer.capabilities.getMaxAnisotropy();
+
+    // The engine builds its texture cache key for a d4 face from `label.src`,
+    // which is undefined for text, so every face shares one entry and shows the
+    // blank "0" label. Never cache d4 materials.
+    const createMaterials = factory.createMaterials.bind(factory);
     factory.createMaterials = (type, size, margin, useCache, ...rest) =>
-      original(type, size, margin, type.shape === "d4" ? false : useCache, ...rest);
+      createMaterials(
+        type,
+        size,
+        margin,
+        type.shape === "d4" ? false : useCache,
+        ...rest,
+      ).map((material) => toResin(material, anisotropy));
+
+    const { geometryBuilder } = factory;
+    const createGeometry = geometryBuilder.createGeometry.bind(geometryBuilder);
+    geometryBuilder.createGeometry = (...args) =>
+      polishGeometry(createGeometry(...args));
+
+    const create = factory.create.bind(factory);
+    factory.create = (...args) => {
+      const die = create(...args);
+      if (die) die.receiveShadow = true;
+      return die;
+    };
   }
 
+  function buildStudio() {
+    const { renderer, scene } = box.sceneManager;
+    renderer.toneMapping = NeutralToneMapping;
+    renderer.shadowMap.type = PCFShadowMap;
+    studio = createStudioEnvironment(renderer);
+    scene.environment = studio.texture;
+  }
+
+  // The engine rebuilds its lights and desk on every resize.
   function tuneLights() {
-    const scene = box?.sceneManager;
-    if (!scene?.light || !scene?.lightAmb) return;
-    scene.light.color.setRGB(1, 1, 1);
-    scene.light.intensity = SPOTLIGHT_INTENSITY;
-    scene.lightAmb.color.setRGB(1, 1, 1);
-    scene.lightAmb.groundColor.setRGB(0.78, 0.78, 0.78);
-    scene.lightAmb.intensity = HEMI_INTENSITY;
-    scene.render();
+    const { light, lightAmb, desk } = box.sceneManager;
+    light.color.setRGB(1, 1, 1);
+    light.intensity = SPOTLIGHT_INTENSITY;
+    // One world unit is one pixel, so the default inverse square falloff would
+    // leave nothing of the light by the time it reaches the tray.
+    light.decay = 0;
+    // Already rendered once by the engine, so drop the map at the old size.
+    light.shadow.dispose();
+    light.shadow.map = null;
+    light.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    light.shadow.radius = SHADOW_BLUR;
+    light.shadow.bias = -0.0005;
+    light.shadow.normalBias = 1;
+    lightAmb.intensity = HEMI_INTENSITY;
+    desk.material.opacity = SHADOW_OPACITY;
+    box.sceneManager.render();
   }
 
   function patchResize() {
@@ -108,6 +142,9 @@ export function createDice3DStage({
     scene.applyResize = (ctx) => {
       // The engine drops its old spotlight without freeing the shadow map.
       scene.light?.dispose();
+      scene.renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+      );
       original({ ...ctx, colorSpotlight: 0xffffff, lightIntensity: HEMI_INTENSITY });
       tuneLights();
     };
@@ -241,7 +278,7 @@ export function createDice3DStage({
       },
     });
     if (destroyed) return;
-    tuneFactory();
+    box.DiceFactory.materials_cache = {};
   }
 
   function init() {
@@ -290,8 +327,8 @@ export function createDice3DStage({
         return;
       }
 
-      tuneFactory();
-      patchD4Labels();
+      patchFactory();
+      buildStudio();
       tuneLights();
       patchResize();
       patchSizing();
@@ -444,7 +481,7 @@ export function createDice3DStage({
     const engineResult = box.getDiceResults();
     assertEngineFaces(entries, engineResult);
     revealColors(entries, colorSets);
-    tuneLights();
+    box.sceneManager.render();
     return { engineResult };
   }
 
@@ -481,6 +518,8 @@ export function createDice3DStage({
     }
     canvas = null;
     contextLostHandler = null;
+    studio?.dispose();
+    studio = null;
     if (box) {
       try {
         box.destroy();
