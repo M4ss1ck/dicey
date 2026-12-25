@@ -27,6 +27,8 @@ const SHADOW_BLUR = 5;
 const MAX_PIXEL_RATIO = 2;
 // Matches the max/min transition of the 2D dice in style.css.
 const REVEAL_FADE_MS = 400;
+// Same as the 2D dice: rerolled and dropped dice turn into ghosts.
+const OUT_OPACITY = 0.35;
 
 // Blends a repainted material from the texture it replaces. Both textures share
 // the same layout, so only the colors move.
@@ -71,6 +73,7 @@ export function createDice3DStage({
   let contextLostHandler = null;
   let pendingRollReject = null;
   let fadeFrame = 0;
+  let ghostMaterials = [];
   let studio = null;
   let themeChain = Promise.resolve();
 
@@ -364,7 +367,7 @@ export function createDice3DStage({
 
   // Repaints settled dice with their max/min colors. The engine only colors
   // dice at spawn, which would give the result away before they land.
-  function revealColors(entries, colorSets) {
+  function revealColors(entries, colorSets, ghosts) {
     const factory = box.DiceFactory;
     const fade = { value: 0 };
     box.diceList.forEach((die, index) => {
@@ -390,14 +393,41 @@ export function createDice3DStage({
         fadeFromMap(material, previous[i]?.map, fade),
       );
     });
-    if (colorSets.some(Boolean)) runFade(fade);
+    if (colorSets.some(Boolean) || ghosts.length) runFade(fade, ghosts);
   }
 
-  function runFade(fade) {
+  // Gives dice that do not count their own see-through materials, since the
+  // factory shares the originals between dice.
+  function createGhosts(entries) {
+    for (const [index, die] of box.diceList.entries()) {
+      if (entries[index].style !== "out") continue;
+      die.material = die.material.map((material) => {
+        const ghost = material.clone();
+        ghost.transparent = true;
+        ghostMaterials.push(ghost);
+        return ghost;
+      });
+    }
+    return ghostMaterials;
+  }
+
+  function setGhostOpacity(ghosts, progress) {
+    for (const ghost of ghosts) {
+      ghost.opacity = 1 - (1 - OUT_OPACITY) * progress;
+    }
+  }
+
+  function disposeGhosts() {
+    for (const ghost of ghostMaterials) ghost.dispose();
+    ghostMaterials = [];
+  }
+
+  function runFade(fade, ghosts) {
     const start = performance.now();
     const tick = (now) => {
       const t = Math.min(1, Math.max(0, (now - start) / REVEAL_FADE_MS));
       fade.value = t * t * (3 - 2 * t);
+      setGhostOpacity(ghosts, fade.value);
       box.sceneManager.render();
       fadeFrame = t < 1 ? requestAnimationFrame(tick) : 0;
     };
@@ -450,6 +480,7 @@ export function createDice3DStage({
 
     cancelAnimationFrame(fadeFrame);
     box.clearDice();
+    disposeGhosts();
     restingCorners = [];
     fitTray(entries.length);
 
@@ -457,6 +488,8 @@ export function createDice3DStage({
       await staticRoll(notation, colorSets);
       const staticResult = box.getDiceResults();
       assertEngineFaces(entries, staticResult);
+      setGhostOpacity(createGhosts(entries), 1);
+      box.sceneManager.render();
       return { engineResult: staticResult };
     }
 
@@ -480,7 +513,7 @@ export function createDice3DStage({
     for (const die of box.diceList) die.storeRolledValue?.("forced");
     const engineResult = box.getDiceResults();
     assertEngineFaces(entries, engineResult);
-    revealColors(entries, colorSets);
+    revealColors(entries, colorSets, createGhosts(entries));
     box.sceneManager.render();
     return { engineResult };
   }
@@ -518,6 +551,7 @@ export function createDice3DStage({
     }
     canvas = null;
     contextLostHandler = null;
+    disposeGhosts();
     studio?.dispose();
     studio = null;
     if (box) {

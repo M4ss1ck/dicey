@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatFormula, parseFormula } from "../../src/domain/formula.js";
 import {
   STORAGE_KEY,
   createSafeStorage,
@@ -43,15 +44,14 @@ describe("createSafeStorage", () => {
 describe("parseState", () => {
   it("returns defaults when there is no saved object", () => {
     const state = defaultState();
-    expect(state.pool).toEqual(new Map([[20, 1]]));
-    expect(state.mod).toBe(0);
+    expect(formatFormula(state.formula)).toBe("1d20");
     expect(state.history).toEqual([]);
     expect(state.muted).toBe(false);
     expect(parseState(null)).toEqual(defaultState());
     expect(parseState("nope")).toEqual(defaultState());
   });
 
-  it("sanitizes pool counts, sides, modifier, history and muted", () => {
+  it("migrates an old pool, sanitizing counts, sides, modifier, history and muted", () => {
     const state = parseState({
       pool: {
         4: 2,
@@ -72,20 +72,25 @@ describe("parseState", () => {
       ],
       muted: true,
     });
-    expect([...state.pool.entries()]).toEqual([
-      [4, 2],
-      [6, 12],
-      [100, 1],
-    ]);
-    expect(state.mod).toBe(99);
+    expect(formatFormula(state.formula)).toBe("2d4 + 12d6 + 1d100 + 99");
     expect(state.history).toEqual([{ f: "1d20", r: 10, t: 1000 }]);
     expect(state.muted).toBe(true);
   });
 
   it("keeps an explicitly empty pool and clamps the modifier low", () => {
     const state = parseState({ pool: {}, mod: -500, history: [] });
-    expect(state.pool.size).toBe(0);
-    expect(state.mod).toBe(-99);
+    expect(state.formula).toEqual({ terms: [], mod: -99, target: null });
+  });
+
+  it("restores a typed formula and ignores one it cannot read", () => {
+    const typed = parseState({ formula: "2d20kh1 + 5 >= 15", mod: 5 });
+    expect(formatFormula(typed.formula)).toBe("2d20kh1 + 5 >= 15");
+    expect(parseState({ formula: "", mod: 4 }).formula).toEqual({
+      terms: [],
+      mod: 4,
+      target: null,
+    });
+    expect(formatFormula(parseState({ formula: "1d7" }).formula)).toBe("1d20");
   });
 
   it("limits history to the most recent 30 entries", () => {
@@ -105,18 +110,14 @@ describe("loadState / saveState", () => {
   it("round-trips state under dicey.v1", () => {
     const storage = fakeStorage();
     const original = {
-      pool: new Map([
-        [6, 2],
-        [100, 1],
-      ]),
-      mod: -3,
+      formula: parseFormula("2d6 + 1d100 - 3").formula,
       history: [{ f: "2d6 + 1d100 − 3", r: 10, t: 123 }],
       muted: true,
     };
     expect(saveState(storage, original)).toBe(true);
     expect(storage.map.has("maibuk.dice.v1")).toBe(false);
     const raw = JSON.parse(storage.map.get(STORAGE_KEY));
-    expect(raw.pool).toEqual({ 6: 2, 100: 1 });
+    expect(raw.formula).toBe("2d6 + 1d100 − 3");
     expect(loadState(storage)).toEqual(original);
   });
 
@@ -139,11 +140,10 @@ describe("loadState / saveState", () => {
 
   it("serializes with the expected shape", () => {
     const json = serializeState({
-      pool: new Map([[20, 1]]),
-      mod: 2,
+      formula: parseFormula("1d20 + 2").formula,
       history: [],
       muted: false,
     });
-    expect(json).toBe('{"pool":{"20":1},"mod":2,"history":[],"muted":false}');
+    expect(json).toBe('{"formula":"1d20 + 2","mod":2,"history":[],"muted":false}');
   });
 });

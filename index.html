@@ -10,7 +10,7 @@
     <div class="tray" id="tray">
       <div class="tray3d" id="dice3d" aria-hidden="true"></div>
       <div class="tray2d" id="tray2d" hidden></div>
-      <p class="empty" id="empty">Pick your dice below, then roll.<span class="empty-sub">Shake your phone or the tray to cast.</span></p>
+      <p class="empty" id="empty">Pick or type your dice below, then roll.<span class="empty-sub">Shake your phone or the tray to cast.</span></p>
       <button class="shake-enable" id="enableShake" type="button" hidden>Enable shake to cast</button>
     </div>
     <div class="total-row">
@@ -18,16 +18,23 @@
       <div class="total" id="total" aria-hidden="true"></div>
     </div>
     <div class="history" id="history" role="region" aria-label="Roll history"></div>
+    <div class="help" id="help" role="region" aria-label="Dice notation help" tabindex="-1"></div>
   </section>
   <div class="picker" id="picker" role="group" aria-label="Add a die"></div>
   <div class="pool">
-    <div class="formula none" id="formula">No dice yet</div>
-    <div class="mod" role="group" aria-label="Modifier">
-      <button id="modDown" type="button" aria-label="Decrease modifier">−</button>
-      <output id="modVal" aria-live="polite">+0</output>
-      <button id="modUp" type="button" aria-label="Increase modifier">+</button>
+    <div class="formula-row">
+      <button class="ghost help-btn" id="helpBtn" type="button" aria-label="Dice notation help" aria-expanded="false" aria-controls="help">?</button>
+      <input class="formula" id="formula" type="text" aria-label="Formula" aria-describedby="odds" placeholder="Type dice, like 2d6 + 3" maxlength="200" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
     </div>
-    <button class="ghost" id="clear" type="button" aria-label="Clear dice">Clear</button>
+    <div class="odds" id="odds"></div>
+    <div class="pool-actions">
+      <div class="mod" role="group" aria-label="Modifier">
+        <button id="modDown" type="button" aria-label="Decrease modifier">−</button>
+        <output id="modVal" aria-live="polite">+0</output>
+        <button id="modUp" type="button" aria-label="Increase modifier">+</button>
+      </div>
+      <button class="ghost" id="clear" type="button" aria-label="Clear dice">Clear</button>
+    </div>
   </div>
   <div class="actions">
     <button class="roll" id="roll" type="button" disabled>Roll <kbd>Space</kbd></button>

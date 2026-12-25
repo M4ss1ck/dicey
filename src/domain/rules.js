@@ -3,17 +3,18 @@ export const MAX_PER_TYPE = 12;
 export const MOD_MIN = -99;
 export const MOD_MAX = 99;
 export const HISTORY_LIMIT = 30;
-export const DEFAULT_POOL = new Map([[20, 1]]);
+
+// Extra dice one exploding die can add.
+export const MAX_EXPLOSIONS = 5;
+// Rejected faces an "always reroll" die shows before it is drawn directly from
+// the allowed faces. The odds are the same; only the number of dice is bounded.
+export const MAX_SHOWN_REROLLS = 2;
+// Tray dice of a full plain Pool: 12 of each type, with two per d100.
+export const MAX_TRAY_DICE = MAX_PER_TYPE * (SIDES.length + 1);
 
 export function clampModifier(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.min(MOD_MAX, Math.max(MOD_MIN, Math.trunc(value)));
-}
-
-export function sortedPoolEntries(pool) {
-  return [...pool.entries()]
-    .filter(([sides, count]) => SIDES.includes(sides) && count > 0)
-    .sort((a, b) => a[0] - b[0]);
 }
 
 export function formatModifierSuffix(mod) {
@@ -21,22 +22,6 @@ export function formatModifierSuffix(mod) {
   return ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}`;
 }
 
-export function formatFormula(pool, mod) {
-  const parts = sortedPoolEntries(pool).map(
-    ([sides, count]) => `${count}d${sides}`,
-  );
-  if (!parts.length) return "";
-  return parts.join(" + ") + formatModifierSuffix(mod);
-}
-
 export function formatModVal(mod) {
   return (mod >= 0 ? "+" : "−") + Math.abs(mod);
-}
-
-export function diceForPool(pool) {
-  const dice = [];
-  for (const [sides, count] of sortedPoolEntries(pool)) {
-    for (let i = 0; i < count; i++) dice.push({ sides });
-  }
-  return dice;
 }

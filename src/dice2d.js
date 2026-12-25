@@ -93,12 +93,10 @@ export function renderDice2D({ container, dice, reducedMotion = false }) {
   });
   container.replaceChildren(...elements);
 
-  // Max/min colors wait for the tumble to end so they don't spoil the result.
+  // Max/min colors and dimming wait for the tumble to end so they don't spoil the result.
   const revealColors = () => {
     dice.forEach((die, i) => {
-      if (die.style === "max" || die.style === "min") {
-        elements[i].classList.add(die.style);
-      }
+      if (die.style !== "normal") elements[i].classList.add(die.style);
     });
   };
 
