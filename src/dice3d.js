@@ -10,6 +10,7 @@ import {
   colorsForEntries,
   d4LabelShift,
 } from "./domain/percentile.js";
+import { coverZoom, trayZoom, zoomToFit } from "./domain/trayFit.js";
 
 const MATERIAL_MODE = "none";
 const BASE_SCALE = 140;
@@ -35,6 +36,9 @@ export function createDice3DStage({
   let mutedState = muted;
   let themeCounter = 0;
   let resizePatched = false;
+  let world = null;
+  let restingCorners = [];
+  let sizeObserver = null;
   let canvas = null;
   let contextLostHandler = null;
   let pendingRollReject = null;
@@ -80,9 +84,123 @@ export function createDice3DStage({
     resizePatched = true;
     const original = scene.applyResize.bind(scene);
     scene.applyResize = (ctx) => {
+      // The engine drops its old spotlight without freeing the shadow map.
+      scene.light?.dispose();
       original({ ...ctx, colorSpotlight: 0xffffff, lightIntensity: HEMI_INTENSITY });
       tuneLights();
     };
+  }
+
+  // The engine maps one world unit to one pixel, so on small trays the fixed
+  // size dice overflow or jam. Zoom out instead. The walls only move between
+  // rolls: the engine replays a simulated throw, and moving them mid-roll (or
+  // under settled dice) would change where the dice land.
+  function fitTray(diceCount = null) {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (!box || !width || !height) return;
+    const scene = box.sceneManager;
+    const keepWorld = diceCount === null && world && box.diceList.length > 0;
+    const zoom = keepWorld
+      ? coverZoom(world, width, height)
+      : trayZoom(diceCount ?? 1, width, height);
+    // The engine works in half extents.
+    const half = { x: (width * zoom) / 2, y: (height * zoom) / 2 };
+    const { display } = scene;
+    if (
+      world &&
+      display.currentWidth === width / 2 &&
+      display.currentHeight === height / 2 &&
+      display.containerWidth === half.x &&
+      display.containerHeight === half.y
+    ) {
+      return;
+    }
+    scene.computeDisplay(half);
+    if (!keepWorld) {
+      box.physics.rebuildBounds(half.x, half.y);
+      world = { width: width * zoom, height: height * zoom };
+    }
+    scene.applyResize({
+      animstate: box.animstate,
+      selectorDiceCount: 0,
+      shadows: box.shadows,
+    });
+    fitCamera();
+  }
+
+  // Tall or stacked dice near a wall lean out of view in perspective. The
+  // engine simulates every throw before showing it, so the resting corners are
+  // known up front and the camera can back off before the dice appear.
+  function fitCamera() {
+    const { camera } = box.sceneManager;
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    camera.zoom = zoomToFit(
+      restingCorners.map((corner) => corner.clone().project(camera)),
+    );
+    camera.updateProjectionMatrix();
+    box.sceneManager.render();
+  }
+
+  function patchSimulation() {
+    const simulate = box.simulateThrow.bind(box);
+    box.simulateThrow = () => {
+      const { world: physicsWorld } = box.physics;
+      physicsWorld.time = 0;
+      simulate();
+      // Dice fall asleep on elapsed world time, so the replay has to start from
+      // the same clock or rounding puts them to sleep a step early or late.
+      physicsWorld.time = 0;
+      restingCorners = box.diceList.flatMap((die) => {
+        const { position } = die.geometry.attributes;
+        return Array.from({ length: position.count }, (_, i) =>
+          die.position
+            .clone()
+            .fromBufferAttribute(position, i)
+            .applyQuaternion(die.body.quaternion)
+            .add(die.body.position),
+        );
+      });
+      fitCamera();
+    };
+  }
+
+  // The engine simulates a throw, then replays it on screen. The simulation
+  // freezes sleeping dice after every physics step, but the replay only does so
+  // once per frame. On slow devices a frame spans several steps, so the replay
+  // drifts, dice land on other faces and the roll drops to 2D. Do the same
+  // bookkeeping per step in both.
+  function patchReplay() {
+    const { physics } = box;
+    const step = physics.step.bind(physics);
+    let steps = 0;
+    let finished = false;
+    physics.step = (dt) => {
+      if (box.animstate !== "throw") {
+        steps = 0;
+        finished = false;
+        step(dt);
+        return;
+      }
+      if (finished) return;
+      box.iteration = ++steps;
+      step(dt);
+      finished = box.throwFinished();
+      // Frames without a step also count as iterations in the engine, which
+      // would trip its step limit early on high refresh rate screens.
+      if (!finished) box.iteration = 0;
+    };
+  }
+
+  function patchSizing() {
+    // Also reached from the engine's own window resize handler.
+    box.setDimensions = () => fitTray();
+    fitTray();
+    // The tray can change size without a window resize (total row, host page).
+    sizeObserver = new ResizeObserver(() => fitTray());
+    sizeObserver.observe(container);
   }
 
   async function applyPalette(palette) {
@@ -154,6 +272,9 @@ export function createDice3DStage({
       patchD4Labels();
       tuneLights();
       patchResize();
+      patchSizing();
+      patchSimulation();
+      patchReplay();
       await box.updateConfig({ sounds: !mutedState });
 
       canvas = box.sceneManager.domElement;
@@ -251,6 +372,10 @@ export function createDice3DStage({
     const colorSets = await loadColorSets(colorsForEntries(entries, themePalette));
     if (destroyed || !box) throw new Error("Dice stage destroyed");
 
+    box.clearDice();
+    restingCorners = [];
+    fitTray(entries.length);
+
     if (reducedMotion) {
       await staticRoll(notation, colorSets);
       const staticResult = box.getDiceResults();
@@ -302,6 +427,9 @@ export function createDice3DStage({
     destroyed = true;
     ready = false;
     resizePatched = false;
+    sizeObserver?.disconnect();
+    sizeObserver = null;
+    world = null;
     if (pendingRollReject) {
       const reject = pendingRollReject;
       pendingRollReject = null;
