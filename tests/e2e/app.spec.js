@@ -932,3 +932,53 @@ for (const [name, viewport, perType] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("3D dice are lit brightly and rendered at the screen's pixel density", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+    colorScheme: "light",
+    deviceScaleFactor: 2,
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, options) {
+      return original.call(this, type, { ...options, preserveDrawingBuffer: true });
+    };
+  });
+  await installDeterministicRng(page, [9]);
+  await page.goto("/");
+  await waitForEngine(page, "3d");
+  await rollAndWait(page);
+
+  const { density, dice, bright, shadow } = await page.evaluate(() => {
+    const source = document.querySelector("#dice3d canvas");
+    const copy = document.createElement("canvas");
+    copy.width = source.width;
+    copy.height = source.height;
+    const ctx = copy.getContext("2d");
+    ctx.drawImage(source, 0, 0);
+    const { data } = ctx.getImageData(0, 0, copy.width, copy.height);
+    let dice = 0;
+    let bright = 0;
+    let shadow = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 250) {
+        dice++;
+        if (data[i] > 225) bright++;
+      } else if (data[i + 3] > 40) shadow++;
+    }
+    return { density: source.width / source.clientWidth, dice, bright, shadow };
+  });
+  expect(density).toBeCloseTo(2, 1);
+  expect(dice).toBeGreaterThan(1000);
+  // White dice were a flat grey (about 200) while the spotlight reached nothing.
+  expect(bright / dice).toBeGreaterThan(0.3);
+  expect(shadow).toBeGreaterThan(500);
+  expect(errors).toEqual([]);
+  await context.close();
+});

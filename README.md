@@ -9,6 +9,7 @@ Based on the original single-file Dice app, extended with:
 - A d100 is one Pool die valued 1-100, shown as a percentile pair (tens die 00-90 + units die 0-9, 00 + 0 = 100).
 - Shake to cast: DeviceMotion sensor shake (with an in-app "Enable shake to cast" prompt on iOS/touch browsers that require permission) and a Pointer shake fallback (rapid back-and-forth drag across the Tray) on desktop.
 - Collision sounds with a persistent mute button, plus a short haptic tap on cast where supported.
+- Polished resin look: rounded edges, engraved numbers, studio softbox reflections and soft shadows, rendered at up to 2x pixel density.
 - Theme-aware 3D dice: colors resolve from the original CSS tokens and follow light/dark changes.
 - Max dice use the accent color; 1s use danger-colored numbers and edges. These colors fade in only once the dice settle, so they never give the result away mid-roll.
 - The camera zooms out on small screens and for large pools, so every die stays visible; phones in landscape get the controls beside the tray.
@@ -37,6 +38,7 @@ The build uses a relative Vite base, so `dist/` works from any subpath.
 
 - `src/domain/` contains pure, unit-tested logic: RNG, roll scoring, percentile/notation mapping, storage, shake detector, pointer-shake detector and palette mapping.
 - `src/dice3d.js` is the only module that imports `@iagows/3d-dice-ts`. The app talks to the 3D tray through `rollDice()` plus small lifecycle methods (`init`, `setMuted`, `setTheme`, `destroy`), so swapping the engine later means rewriting that adapter (and the pure notation helpers if the next engine's notation differs).
+- `src/diceLook.js` holds the look of the 3D dice: resin material, studio reflections and edge rounding. Tune `RESIN`, `SOFTBOXES` and `EDGE_ROUNDING` there; the spotlight and shadow constants are at the top of `src/dice3d.js`.
 - `src/dice2d.js` holds the original SVG dice for picker icons and the no-WebGL fallback.
 - `src/theme.js` resolves CSS tokens (including `light-dark()` and host `--maibuk-*` overrides) into the 3D color palette.
 - `src/main.js` wires the DOM, roll flow, shake triggers, theme observer and fallback lifecycle.
