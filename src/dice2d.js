@@ -82,10 +82,7 @@ export function renderDice2D({ container, dice, reducedMotion = false }) {
 
   const elements = dice.map((die, i) => {
     const el = document.createElement("div");
-    el.className =
-      "die" +
-      (die.style === "max" ? " max" : "") +
-      (die.style === "min" ? " min" : "");
+    el.className = "die";
     el.style.setProperty("--ds", size + "px");
     el.innerHTML = diceSvgMarkup(die.sides, die.value);
     if (!reducedMotion) {
@@ -96,7 +93,24 @@ export function renderDice2D({ container, dice, reducedMotion = false }) {
   });
   container.replaceChildren(...elements);
 
-  if (reducedMotion || !dice.length) return Promise.resolve();
+  // Max/min colors wait for the tumble to end so they don't spoil the result.
+  const revealColors = () => {
+    dice.forEach((die, i) => {
+      if (die.style === "max" || die.style === "min") {
+        elements[i].classList.add(die.style);
+      }
+    });
+  };
+
+  if (reducedMotion || !dice.length) {
+    revealColors();
+    return Promise.resolve();
+  }
   const settleMs = (dice.length - 1) * 45 + 550 + 60;
-  return new Promise((resolve) => setTimeout(resolve, settleMs));
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      revealColors();
+      resolve();
+    }, settleMs);
+  });
 }

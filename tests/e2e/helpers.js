@@ -121,3 +121,24 @@ export async function blurActiveElement(page) {
     }
   });
 }
+
+// Counts clearly blue (accent) and red (danger) pixels on the 3D tray. The
+// default theme's dice and felt are near-grey, so any hit is a max/min die.
+export async function countRevealPixels(page) {
+  const png = await page.locator("#dice3d").screenshot();
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes]));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+    const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+    let accent = 0;
+    let danger = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 2] - data[i] > 80) accent++;
+      if (data[i] - data[i + 2] > 80) danger++;
+    }
+    return { accent, danger };
+  }, png.toString("base64"));
+}

@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import {
   blurActiveElement,
   collectErrors,
+  countRevealPixels,
   disableMotionPermission,
   disableWebGL,
   dispatchMotion,
@@ -395,6 +396,40 @@ test("mixed dice render max/min colors, percentile d100 pair and modifier breakd
   expect(errors).toEqual([]);
 });
 
+test("3D max/min colors stay hidden until the dice settle", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.emulateMedia({ colorScheme: "light" });
+  // Sorted roll order: d4 (4, max), d6 (6, max), d20 (1, min).
+  await installDeterministicRng(page, [3, 5, 0]);
+  await page.goto("/");
+  await waitForEngine(page, "3d");
+  await page.locator('.pick[data-n="4"]').click();
+  await page.locator('.pick[data-n="6"]').click();
+
+  await page.click("#roll");
+  const midRoll = [];
+  for (;;) {
+    const pixels = await countRevealPixels(page);
+    const rolling = await page.evaluate(
+      () => document.documentElement.dataset.rolling === "true",
+    );
+    // A frame only counts if the roll was still going after it was captured.
+    if (!rolling) break;
+    midRoll.push(pixels);
+  }
+  expect(midRoll.length).toBeGreaterThan(0);
+  for (const pixels of midRoll) {
+    expect(pixels).toEqual({ accent: 0, danger: 0 });
+  }
+
+  await waitForSettled(page);
+  const settled = await countRevealPixels(page);
+  expect(settled.accent).toBeGreaterThan(100);
+  expect(settled.danger).toBeGreaterThan(20);
+
+  expect(errors).toEqual([]);
+});
+
 test("animated and static d4 rolls keep 3D faces aligned with the RNG", async ({
   page,
 }) => {
@@ -443,6 +478,38 @@ test("animated and static d4 rolls keep 3D faces aligned with the RNG", async ({
     1, 1, 1, 1,
   ]);
   expect(await waitForEngine(page)).toBe("3d");
+
+  expect(errors).toEqual([]);
+});
+
+test("3D d4 dice draw their numbers at spawn and at the color reveal", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.addInitScript(() => {
+    window.__drawn = [];
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function fillText(text, ...args) {
+      window.__drawn.push(text);
+      return original.call(this, text, ...args);
+    };
+  });
+  await installDeterministicRng(page, [3]);
+  await page.goto("/");
+  await waitForEngine(page, "3d");
+  await page.locator('.pick[data-n="20"]').click({ modifiers: ["Shift"] });
+  await page.locator('.pick[data-n="4"]').click();
+  await page.evaluate(() => {
+    window.__drawn = [];
+  });
+  await rollAndWait(page);
+
+  // Each full d4 paint draws a digit 3 times on the color and bump canvases.
+  // Spawn plus reveal is 12; a forced face swap alone would only reach 6.
+  const drawn = await page.evaluate(() => window.__drawn);
+  for (const digit of ["1", "2", "3", "4"]) {
+    expect(drawn.filter((text) => text === digit).length).toBeGreaterThanOrEqual(12);
+  }
 
   expect(errors).toEqual([]);
 });
@@ -678,7 +745,15 @@ test("no WebGL falls back to 2D SVG dice with full results", async ({ page }) =>
   await expect(page.locator("#tray2d")).toBeVisible();
   await expect(page.locator("#empty")).toBeVisible();
 
-  await page.click("#roll");
+  // Read as soon as the die appears, while it is still tumbling.
+  const tumblingClass = await page.evaluate(async () => {
+    document.querySelector("#roll").click();
+    while (!document.querySelector("#tray2d .die")) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    return document.querySelector("#tray2d .die").className;
+  });
+  expect(tumblingClass).toBe("die tumbling");
   await waitForSettled(page);
   await expect(page.locator("#total")).toHaveText("20");
   await expect(page.locator(".verdict")).toHaveText("Natural 20");

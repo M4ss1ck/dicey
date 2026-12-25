@@ -3,6 +3,7 @@ import {
   assertEngineFaces,
   buildRollNotation,
   colorsForEntries,
+  d4LabelShift,
   flattenEngineFaces,
   percentilePair,
 } from "../../src/domain/percentile.js";
@@ -135,6 +136,18 @@ describe("colorsForEntries", () => {
       null,
       palette.min,
     ]);
+  });
+});
+
+describe("d4LabelShift", () => {
+  it("is zero when the d4 already landed on the forced face", () => {
+    for (const face of [1, 2, 3, 4]) expect(d4LabelShift(face, face)).toBe(0);
+  });
+
+  it("wraps around when the forced face is lower than the natural one", () => {
+    expect(d4LabelShift(1, 4)).toBe(3);
+    expect(d4LabelShift(4, 1)).toBe(1);
+    expect(d4LabelShift(3, 2)).toBe(3);
   });
 });
 

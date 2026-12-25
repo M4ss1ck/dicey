@@ -8,6 +8,7 @@ import {
   assertEngineFaces,
   buildRollNotation,
   colorsForEntries,
+  d4LabelShift,
 } from "./domain/percentile.js";
 
 const MATERIAL_MODE = "none";
@@ -50,6 +51,16 @@ export function createDice3DStage({
       shininess: 30,
     };
     box.DiceFactory.materials_cache = {};
+  }
+
+  // The engine builds its texture cache key for a d4 face from `label.src`, which
+  // is undefined for text, so every face shares one entry and shows the blank
+  // "0" label. Never cache d4 materials.
+  function patchD4Labels() {
+    const factory = box.DiceFactory;
+    const original = factory.createMaterials.bind(factory);
+    factory.createMaterials = (type, size, margin, useCache, ...rest) =>
+      original(type, size, margin, type.shape === "d4" ? false : useCache, ...rest);
   }
 
   function tuneLights() {
@@ -140,6 +151,7 @@ export function createDice3DStage({
       }
 
       tuneFactory();
+      patchD4Labels();
       tuneLights();
       patchResize();
       await box.updateConfig({ sounds: !mutedState });
@@ -162,16 +174,44 @@ export function createDice3DStage({
     return initPromise;
   }
 
-  async function staticRoll(notation, colors) {
-    const notationVectors = box.startClickThrow(notation);
-    if (!notationVectors) throw new Error("Could not build 3D dice vectors");
-    box.notationVectors = notationVectors;
-
-    const colorSets = await Promise.all(
+  function loadColorSets(colors) {
+    return Promise.all(
       colors.map((color) =>
         color ? box.DiceColors.loadDieColorSet(color, box.theme.material) : undefined,
       ),
     );
+  }
+
+  // Repaints settled dice with their max/min colors. The engine only colors
+  // dice at spawn, which would give the result away before they land.
+  function revealColors(entries, colorSets) {
+    const factory = box.DiceFactory;
+    box.diceList.forEach((die, index) => {
+      if (!colorSets[index]) return;
+      const type = factory.get(die.notation.type);
+      // Forcing a d4 face rotates its labels, which live in the materials, so
+      // the repaint has to repeat that rotation. Other dice swap geometry only.
+      const shift =
+        type.shape === "d4"
+          ? d4LabelShift(die.result[0].value, entries[index].token)
+          : 0;
+      die.style = factory.resolveStyle(colorSets[index]);
+      die.material = factory.createMaterials(
+        type,
+        factory.baseScale / 2,
+        1,
+        true,
+        shift,
+        die.style,
+      );
+    });
+  }
+
+  async function staticRoll(notation, colorSets) {
+    const notationVectors = box.startClickThrow(notation);
+    if (!notationVectors) throw new Error("Could not build 3D dice vectors");
+    box.notationVectors = notationVectors;
+
     notationVectors.vectors.forEach((vector, index) => {
       if (colorSets[index]) vector.colorSet = colorSets[index];
     });
@@ -207,10 +247,12 @@ export function createDice3DStage({
     if (!entries.length) return { engineResult: null };
 
     const themePalette = palette ?? getPalette();
-    const colors = colorsForEntries(entries, themePalette);
+    // Loaded before the throw so the reveal is synchronous once dice settle.
+    const colorSets = await loadColorSets(colorsForEntries(entries, themePalette));
+    if (destroyed || !box) throw new Error("Dice stage destroyed");
 
     if (reducedMotion) {
-      await staticRoll(notation, colors);
+      await staticRoll(notation, colorSets);
       const staticResult = box.getDiceResults();
       assertEngineFaces(entries, staticResult);
       return { engineResult: staticResult };
@@ -218,7 +260,7 @@ export function createDice3DStage({
 
     await new Promise((resolve, reject) => {
       pendingRollReject = reject;
-      box.roll(notation, { colors }).then(
+      box.roll(notation).then(
         (result) => {
           if (pendingRollReject === reject) pendingRollReject = null;
           resolve(result);
@@ -229,13 +271,15 @@ export function createDice3DStage({
         },
       );
     });
+    if (destroyed || !box) throw new Error("Dice stage destroyed");
     // The engine's d4 face-swap path leaves the pre-swap result entry in place,
     // so refresh every die from its final geometry/orientation before trusting
     // the reported faces (same refresh the static reduced-motion path uses).
     for (const die of box.diceList) die.storeRolledValue?.("forced");
     const engineResult = box.getDiceResults();
     assertEngineFaces(entries, engineResult);
-    if (!destroyed && box) tuneLights();
+    revealColors(entries, colorSets);
+    tuneLights();
     return { engineResult };
   }
 
