@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A d20 seen face-on, in the app's accent blues, lit from above. -->
+  <path fill="#2563eb" d="M16 1 29 8.5V23.5L16 31 3 23.5V8.5Z"/>
+  <path fill="#60a5fa" d="M16 1 29 8.5 16 7 3 8.5Z"/>
+  <path fill="#3b82f6" d="M29 8.5 16 7 24.5 21.5ZM3 8.5 16 7 7.5 21.5Z"/>
+  <path fill="#1e40af" d="M7.5 21.5H24.5L16 31Z"/>
+  <path fill="#dbeafe" d="M16 7 24.5 21.5H7.5Z"/>
+</svg>
