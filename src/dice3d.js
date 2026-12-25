@@ -18,6 +18,27 @@ const BASE_SCALE = 140;
 // look of the library demo under its neutral spotlight and hemisphere light.
 const SPOTLIGHT_INTENSITY = 30;
 const HEMI_INTENSITY = 2.0;
+// Matches the max/min transition of the 2D dice in style.css.
+const REVEAL_FADE_MS = 400;
+
+// Blends a repainted material from the texture it replaces. Both textures share
+// the same layout, so only the colors move.
+function fadeFromMap(material, previousMap, fade) {
+  if (!material.map || !previousMap) return;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.previousMap = { value: previousMap };
+    shader.uniforms.revealFade = fade;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform sampler2D previousMap;\nuniform float revealFade;",
+      )
+      .replace(
+        "#include <map_fragment>",
+        "diffuseColor *= mix(texture2D(previousMap, vMapUv), texture2D(map, vMapUv), revealFade);",
+      );
+  };
+}
 
 function resolveAssetPath() {
   return new URL("dice-box/", document.baseURI).href;
@@ -42,6 +63,7 @@ export function createDice3DStage({
   let canvas = null;
   let contextLostHandler = null;
   let pendingRollReject = null;
+  let fadeFrame = 0;
   let themeChain = Promise.resolve();
 
   if (!container.id) container.id = "dice3d";
@@ -307,6 +329,7 @@ export function createDice3DStage({
   // dice at spawn, which would give the result away before they land.
   function revealColors(entries, colorSets) {
     const factory = box.DiceFactory;
+    const fade = { value: 0 };
     box.diceList.forEach((die, index) => {
       if (!colorSets[index]) return;
       const type = factory.get(die.notation.type);
@@ -317,6 +340,7 @@ export function createDice3DStage({
           ? d4LabelShift(die.result[0].value, entries[index].token)
           : 0;
       die.style = factory.resolveStyle(colorSets[index]);
+      const previous = die.material;
       die.material = factory.createMaterials(
         type,
         factory.baseScale / 2,
@@ -325,7 +349,22 @@ export function createDice3DStage({
         shift,
         die.style,
       );
+      die.material.forEach((material, i) =>
+        fadeFromMap(material, previous[i]?.map, fade),
+      );
     });
+    if (colorSets.some(Boolean)) runFade(fade);
+  }
+
+  function runFade(fade) {
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, Math.max(0, (now - start) / REVEAL_FADE_MS));
+      fade.value = t * t * (3 - 2 * t);
+      box.sceneManager.render();
+      fadeFrame = t < 1 ? requestAnimationFrame(tick) : 0;
+    };
+    fadeFrame = requestAnimationFrame(tick);
   }
 
   async function staticRoll(notation, colorSets) {
@@ -372,6 +411,7 @@ export function createDice3DStage({
     const colorSets = await loadColorSets(colorsForEntries(entries, themePalette));
     if (destroyed || !box) throw new Error("Dice stage destroyed");
 
+    cancelAnimationFrame(fadeFrame);
     box.clearDice();
     restingCorners = [];
     fitTray(entries.length);
@@ -425,6 +465,7 @@ export function createDice3DStage({
 
   function destroy() {
     destroyed = true;
+    cancelAnimationFrame(fadeFrame);
     ready = false;
     resizePatched = false;
     sizeObserver?.disconnect();

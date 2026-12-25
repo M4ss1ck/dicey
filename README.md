@@ -10,7 +10,7 @@ Based on the original single-file Dice app, extended with:
 - Shake to cast: DeviceMotion sensor shake (with an in-app "Enable shake to cast" prompt on iOS/touch browsers that require permission) and a Pointer shake fallback (rapid back-and-forth drag across the Tray) on desktop.
 - Collision sounds with a persistent mute button, plus a short haptic tap on cast where supported.
 - Theme-aware 3D dice: colors resolve from the original CSS tokens and follow light/dark changes.
-- Max dice use the accent color; 1s use danger-colored numbers and edges. These colors appear only once the dice settle, so they never give the result away mid-roll.
+- Max dice use the accent color; 1s use danger-colored numbers and edges. These colors fade in only once the dice settle, so they never give the result away mid-roll.
 - The camera zooms out on small screens and for large pools, so every die stays visible; phones in landscape get the controls beside the tray.
 - Reduced motion shows the settled 3D dice without a tumble; no WebGL falls back to the original 2D SVG dice.
 - Full behavior parity: Pool picker (0-12 per type; click/tap adds one, Shift-click, right-click or touch long-press removes one), modifier ±99, Formula, Breakdown, Total, Natural 20/Natural 1 Verdict on a lone d20, 30-entry History, keyboard shortcuts, live-region announcements.
