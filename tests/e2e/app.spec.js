@@ -811,3 +811,87 @@ test("theme tokens work in dark/light mode and live host token changes keep roll
 
   expect(errors).toEqual([]);
 });
+
+// Opaque pixels are dice (shadows are translucent), so an opaque pixel on the
+// canvas border means a die is cut off.
+async function readTray(page) {
+  return page.evaluate(() => {
+    const source = document.querySelector("#dice3d canvas");
+    const copy = document.createElement("canvas");
+    const w = (copy.width = source.width);
+    const h = (copy.height = source.height);
+    const ctx = copy.getContext("2d");
+    ctx.drawImage(source, 0, 0);
+    const { data } = ctx.getImageData(0, 0, w, h);
+    let dicePixels = 0;
+    let clippedPixels = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (data[i * 4 + 3] < 250) continue;
+      dicePixels++;
+      const x = i % w;
+      const y = Math.floor(i / w);
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) clippedPixels++;
+    }
+    const tray = document.querySelector("#tray");
+    const roll = document.querySelector("#roll").getBoundingClientRect();
+    return {
+      dicePixels,
+      clippedPixels,
+      canvasFits: w === tray.clientWidth && h === tray.clientHeight,
+      rollVisible: roll.bottom <= innerHeight && roll.right <= innerWidth,
+    };
+  });
+}
+
+for (const [name, viewport, perType] of [
+  ["small phone", { width: 320, height: 480 }, 1],
+  ["small phone, big pool", { width: 320, height: 480 }, 6],
+  ["small phone, full pool", { width: 320, height: 480 }, 12],
+  ["landscape phone", { width: 568, height: 320 }, 2],
+]) {
+  test(`every die stays visible: ${name}`, async ({ page }) => {
+    test.slow();
+    const errors = collectErrors(page);
+    page.on("console", (m) => m.type() === "warning" && /3D/.test(m.text()) && errors.push(m.text()));
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, options) {
+        return original.call(this, type, { ...options, preserveDrawingBuffer: true });
+      };
+    });
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await waitForEngine(page, "3d");
+    await page.locator('.pick[data-n="20"]').click({ modifiers: ["Shift"] });
+    for (const sides of [4, 6, 8, 10, 12, 20, 100]) {
+      for (let i = 0; i < perType; i++) {
+        await page.locator(`.pick[data-n="${sides}"]`).click();
+      }
+    }
+
+    const expectAllVisible = async () => {
+      await expect
+        .poll(() => readTray(page))
+        .toMatchObject({ clippedPixels: 0, canvasFits: true, rollVisible: true });
+      expect((await readTray(page)).dicePixels).toBeGreaterThan(200);
+    };
+
+    for (let i = 0; i < 2; i++) {
+      await rollAndWait(page);
+      expect(errors).toEqual([]);
+      await expectAllVisible();
+    }
+    await page.locator("#tray").screenshot({
+      path: test.info().outputPath("tray.png"),
+    });
+
+    // Rotating mid-roll must not break the roll or hide the dice.
+    await page.click("#roll");
+    await page.waitForTimeout(300);
+    await page.setViewportSize({ width: viewport.height, height: viewport.width });
+    await waitForSettled(page);
+    expect(await waitForEngine(page)).toBe("3d");
+    await expectAllVisible();
+    expect(errors).toEqual([]);
+  });
+}
