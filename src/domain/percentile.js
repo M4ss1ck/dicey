@@ -69,6 +69,12 @@ export function buildRollNotation(dice) {
   return { notation, entries };
 }
 
+// Label-set index for a d4 that physically landed on `natural` but was forced
+// to show `forced`. Matches the rotation the engine applies on a face swap.
+export function d4LabelShift(natural, forced) {
+  return (forced - natural + 4) % 4;
+}
+
 // One color entry per physical die, in the same order as `entries` and the
 // engine's spawned diceList: null keeps the theme, max/min use inline colors.
 export function colorsForEntries(entries, palette) {
